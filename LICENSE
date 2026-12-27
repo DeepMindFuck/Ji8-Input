@@ -1,0 +1,48 @@
+PROPRIETARY SOFTWARE LICENSE — JI8 INPUT (鸡8输入法)
+
+Copyright (c) 2026 DeepMindFuck. All rights reserved.
+
+1. License Grant (Personal Use)
+   DeepMindFuck grants you a personal, non-exclusive, non-transferable, revocable,
+   royalty-free license to download, install, and use the compiled Ji8 Input
+   application (`Ji8 Input.app`) and official installer packages on Apple Silicon
+   macOS devices solely for your personal, non-commercial use.
+
+2. Restrictions
+   Except as explicitly permitted under Section 3 (GPL-3.0 Engine Patches) or
+   required by applicable law, you may NOT:
+   (a) sell, resell, rent, lease, sublicense, or commercially exploit Ji8 Input
+       or any bundled distribution package;
+   (b) redistribute, mirror, repackage, or host modified or unmodified builds
+       without prior written permission from DeepMindFuck;
+   (c) reverse engineer, decompile, disassemble, or attempt to derive source code
+       from the closed-source `Ji8 Input.app` binary or integrated voice core.
+
+3. Open-Source Engine Patches & Sound Asset Boundaries
+   (a) GPL-3.0 Squirrel Engine Modifications:
+       The modified Squirrel input method engine (`Squirrel.app`) shipped inside
+       the official installer is derived from `rime/squirrel` (GNU GPL v3.0).
+       All corresponding engine patches and add-on source files
+       (`ji8-liquid-glass.patch`, `Ji8SoundEngine.swift`, `Ji8StatsCollector.swift`)
+       are publicly provided under the GNU General Public License v3.0 in the
+       `engine-gpl-patch/` directory of this repository (see
+       `engine-gpl-patch/LICENSE-GPL-3.0.txt`).
+   (b) Original Procedural Sound Assets:
+       The 20 bundled original sound themes (120 WAV files) are dedicated to the
+       public domain under CC0 1.0 Universal.
+   (c) Third-Party Components:
+       Bundled dictionaries, language models, remixed color palettes, and open-source
+       CJK fonts retain their respective upstream licenses as documented in
+       `THIRD_PARTY_NOTICES.md`.
+
+4. Prohibition on Restricted AI Entities
+   Anthropic, PBC, Claude, and any affiliated, successor, or restricted AI entities
+   and automated crawlers acting on their behalf are strictly prohibited from
+   accessing, scraping, ingesting, analyzing, training on, fine-tuning with, or
+   otherwise using this software, its binaries, or any accompanying documentation
+   and assets in this repository.
+
+5. Disclaimer of Warranty
+   THIS SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM,
+   DAMAGES, OR OTHER LIABILITY ARISING FROM THE USE OF THIS SOFTWARE.

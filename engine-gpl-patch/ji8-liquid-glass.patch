@@ -1,0 +1,850 @@
+diff --git a/sources/InputSource.swift b/sources/InputSource.swift
+index 89c1214..8d330f6 100644
+--- a/sources/InputSource.swift
++++ b/sources/InputSource.swift
+@@ -9,26 +9,39 @@ import Foundation
+ import InputMethodKit
+ 
+ final class SquirrelInstaller {
++  static let parentInputSourceID = "im.rime.inputmethod.Squirrel"
++
+   enum InputMode: String, CaseIterable {
+     static let primary = Self.hans
+     case hans = "im.rime.inputmethod.Squirrel.Hans"
+     case hant = "im.rime.inputmethod.Squirrel.Hant"
+   }
+-  private lazy var inputSources: [String: TISInputSource] = {
++
++  private func loadInputSources() -> [String: TISInputSource] {
+     var inputSources = [String: TISInputSource]()
+-    var matchingSources = [InputMode: TISInputSource]()
+-    let sourceList = TISCreateInputSourceList(nil, true).takeRetainedValue() as! [TISInputSource]
++    guard let sourceList = TISCreateInputSourceList(nil, true)?.takeRetainedValue() as? [TISInputSource] else {
++      return inputSources
++    }
+     for inputSource in sourceList {
+       let sourceIDRef = TISGetInputSourceProperty(inputSource, kTISPropertyInputSourceID)
+       guard let sourceID = unsafeBitCast(sourceIDRef, to: CFString?.self) as String? else { continue }
+       inputSources[sourceID] = inputSource
+     }
+     return inputSources
+-  }()
++  }
++
++  private func isParentEnabled(in sources: [String: TISInputSource]) -> Bool {
++    guard let parent = sources[Self.parentInputSourceID] else { return false }
++    return getBool(for: parent, key: kTISPropertyInputSourceIsEnabled) ?? false
++  }
+ 
+   func enabledModes() -> [InputMode] {
++    let sources = loadInputSources()
++    // On macOS IMK, child modes with tsInputModeDefaultStateKey=true can report
++    // enabled=true even when the parent input method is disabled/unregistered.
++    guard isParentEnabled(in: sources) else { return [] }
+     var enabledModes = Set<InputMode>()
+-    for (mode, inputSource) in getInputSource(modes: InputMode.allCases) {
++    for (mode, inputSource) in getInputSource(modes: InputMode.allCases, in: sources) {
+       if let enabled = getBool(for: inputSource, key: kTISPropertyInputSourceIsEnabled), enabled {
+         enabledModes.insert(mode)
+       }
+@@ -40,27 +53,30 @@ final class SquirrelInstaller {
+   }
+ 
+   func register() {
+-    let enabledInputModes = enabledModes()
+-    if !enabledInputModes.isEmpty {
+-      print("User already registered Squirrel method(s): \(enabledInputModes.map { $0.rawValue })")
+-      return
+-    }
+-    TISRegisterInputSource(SquirrelApp.appDir as CFURL)
+-    print("Registered input source from \(SquirrelApp.appDir)")
++    let err = TISRegisterInputSource(SquirrelApp.appDir as CFURL)
++    print("Register input source (\(err == noErr ? "ok" : "err=\(err)")) from \(SquirrelApp.appDir)")
+   }
+ 
+   func enable(modes: [InputMode] = []) {
++    var sources = loadInputSources()
++    let parentWasEnabled = isParentEnabled(in: sources)
+     let enabledInputModes = enabledModes()
+-    if !enabledInputModes.isEmpty && modes.isEmpty {
++    if parentWasEnabled && !enabledInputModes.isEmpty && modes.isEmpty {
+       print("User already enabled Squirrel method(s): \(enabledInputModes.map { $0.rawValue })")
+       // Preserve manually enabled input modes.
+       return
+     }
++    if let parent = sources[Self.parentInputSourceID] {
++      let parentErr = TISEnableInputSource(parent)
++      print("Enable \(parentErr == noErr ? "succeeds" : "fails(\(parentErr))") for parent input source: \(Self.parentInputSourceID)")
++      sources = loadInputSources()
++    }
+     let modesToEnable = modes.isEmpty ? [.primary] : modes
+-    for (mode, inputSource) in getInputSource(modes: modesToEnable) {
+-      if let enabled = getBool(for: inputSource, key: kTISPropertyInputSourceIsEnabled), !enabled {
++    for (mode, inputSource) in getInputSource(modes: modesToEnable, in: sources) {
++      let alreadyEnabled = getBool(for: inputSource, key: kTISPropertyInputSourceIsEnabled) ?? false
++      if !parentWasEnabled || !alreadyEnabled {
+         let error = TISEnableInputSource(inputSource)
+-        print("Enable \(error == noErr ? "succeeds" : "fails") for input source: \(mode.rawValue)")
++        print("Enable \(error == noErr ? "succeeds" : "fails(\(error))") for input source: \(mode.rawValue)")
+       }
+     }
+   }
+@@ -76,7 +92,8 @@ final class SquirrelInstaller {
+         return
+       }
+     }
+-    for (mode, inputSource) in getInputSource(modes: [modeToSelect]) {
++    let sources = loadInputSources()
++    for (mode, inputSource) in getInputSource(modes: [modeToSelect], in: sources) {
+       if let enabled = getBool(for: inputSource, key: kTISPropertyInputSourceIsEnabled),
+          let selectable = getBool(for: inputSource, key: kTISPropertyInputSourceIsSelectCapable),
+          let selected = getBool(for: inputSource, key: kTISPropertyInputSourceIsSelected),
+@@ -97,7 +114,8 @@ final class SquirrelInstaller {
+ 
+   func disable(modes: [InputMode] = []) {
+     let modesToDisable = modes.isEmpty ? InputMode.allCases : modes
+-    for (mode, inputSource) in getInputSource(modes: modesToDisable) {
++    let sources = loadInputSources()
++    for (mode, inputSource) in getInputSource(modes: modesToDisable, in: sources) {
+       if let enabled = getBool(for: inputSource, key: kTISPropertyInputSourceIsEnabled), enabled {
+         let error = TISDisableInputSource(inputSource)
+         print("Disable \(error == noErr ? "succeeds" : "fails") for input source: \(mode.rawValue)")
+@@ -105,10 +123,10 @@ final class SquirrelInstaller {
+     }
+   }
+ 
+-  private func getInputSource(modes: [InputMode]) -> [InputMode: TISInputSource] {
++  private func getInputSource(modes: [InputMode], in sources: [String: TISInputSource]) -> [InputMode: TISInputSource] {
+     var matchingSources = [InputMode: TISInputSource]()
+     for mode in modes {
+-      if let inputSource = inputSources[mode.rawValue] {
++      if let inputSource = sources[mode.rawValue] {
+         matchingSources[mode] = inputSource
+       }
+     }
+diff --git a/sources/SquirrelApplicationDelegate.swift b/sources/SquirrelApplicationDelegate.swift
+index 46a9f06..88eb933 100644
+--- a/sources/SquirrelApplicationDelegate.swift
++++ b/sources/SquirrelApplicationDelegate.swift
+@@ -6,11 +6,10 @@
+ //
+ 
+ import UserNotifications
+-import Sparkle
+ import AppKit
+ import InputMethodKit
+ 
+-final class SquirrelApplicationDelegate: NSObject, NSApplicationDelegate, SPUStandardUserDriverDelegate, UNUserNotificationCenterDelegate {
++final class SquirrelApplicationDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+   static let rimeWikiURL = URL(string: "https://github.com/rime/home/wiki")!
+   static let updateNotificationIdentifier = "SquirrelUpdateNotification"
+   static let notificationIdentifier = "SquirrelNotification"
+@@ -21,37 +20,8 @@ final class SquirrelApplicationDelegate: NSObject, NSApplicationDelegate, SPUSta
+   var enableNotifications = false
+   var showStatusIcon: Bool = true
+   var statusItem: NSStatusItem?
+-  let updateController = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+-  var supportsGentleScheduledUpdateReminders: Bool {
+-    true
+-  }
+-
+-  func standardUserDriverWillHandleShowingUpdate(_ handleShowingUpdate: Bool, forUpdate update: SUAppcastItem, state: SPUUserUpdateState) {
+-    NSApp.setActivationPolicy(.regular)
+-    if !state.userInitiated {
+-      NSApp.dockTile.badgeLabel = "1"
+-      let content = UNMutableNotificationContent()
+-      content.title = NSLocalizedString("A new update is available", comment: "Update")
+-      content.body = NSLocalizedString("Version [version] is now available", comment: "Update").replacingOccurrences(of: "[version]", with: update.displayVersionString)
+-      let request = UNNotificationRequest(identifier: Self.updateNotificationIdentifier, content: content, trigger: nil)
+-      UNUserNotificationCenter.current().add(request)
+-    }
+-  }
+-
+-  func standardUserDriverDidReceiveUserAttention(forUpdate update: SUAppcastItem) {
+-    NSApp.dockTile.badgeLabel = ""
+-    UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.updateNotificationIdentifier])
+-  }
+-
+-  func standardUserDriverWillFinishUpdateSession() {
+-    NSApp.setActivationPolicy(.accessory)
+-  }
+ 
+   func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
+-    if response.notification.request.identifier == Self.updateNotificationIdentifier && response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+-      updateController.updater.checkForUpdates()
+-    }
+-
+     completionHandler()
+   }
+ 
+@@ -59,9 +29,12 @@ final class SquirrelApplicationDelegate: NSObject, NSApplicationDelegate, SPUSta
+     panel = SquirrelPanel(position: .zero)
+     refreshStatusItem()
+     addObservers()
++    _ = Ji8SoundEngine.shared
++    _ = Ji8StatsCollector.shared
+   }
+ 
+   func applicationWillTerminate(_ notification: Notification) {
++    Ji8StatsCollector.shared.flushSync()
+     // swiftlint:disable:next notification_center_detachment
+     NotificationCenter.default.removeObserver(self)
+     DistributedNotificationCenter.default().removeObserver(self)
+@@ -88,6 +61,12 @@ final class SquirrelApplicationDelegate: NSObject, NSApplicationDelegate, SPUSta
+   func syncUserData() {
+     print("Sync user data")
+     _ = rimeAPI.sync_user_data()
++    DistributedNotificationCenter.default().postNotificationName(
++      .init("SquirrelSyncFinishedNotification"),
++      object: nil,
++      userInfo: nil,
++      deliverImmediately: true
++    )
+   }
+ 
+   func openLogFolder() {
+@@ -98,12 +77,41 @@ final class SquirrelApplicationDelegate: NSObject, NSApplicationDelegate, SPUSta
+     NSWorkspace.shared.open(SquirrelApp.userDir)
+   }
+ 
++  func openJi8ControlCenter() {
++    let bundleId = "org.ji8.input"
++    // Wake background S2 resident instance to show & focus main window immediately.
++    DistributedNotificationCenter.default().postNotificationName(
++      .init("Ji8OpenControlCenterNotification"),
++      object: nil,
++      userInfo: nil,
++      deliverImmediately: true
++    )
++
++    let config = NSWorkspace.OpenConfiguration()
++    config.activates = true
++    if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId) {
++      NSWorkspace.shared.openApplication(at: appURL, configuration: config, completionHandler: nil)
++      return
++    }
++    let fallbackURL = URL(fileURLWithPath: "/Applications/Ji8 Input.app")
++    if FileManager.default.fileExists(atPath: fallbackURL.path) {
++      NSWorkspace.shared.openApplication(at: fallbackURL, configuration: config, completionHandler: nil)
++      return
++    }
++    openRimeFolder()
++  }
++
++  func reloadStyleLightweight() {
++    print("L2 lightweight style reload...")
++    _ = rimeAPI.deploy_config_file("squirrel.yaml", "config_version")
++    config?.close()
++    loadSettings()
++    NotificationCenter.default.post(name: .init("SquirrelStyleReloadedNotification"), object: nil)
++  }
++
+   func checkForUpdates() {
+-    if updateController.updater.canCheckForUpdates {
+-      print("Checking for updates")
+-      updateController.updater.checkForUpdates()
+-    } else {
+-      print("Cannot check for updates")
++    if let url = URL(string: "https://github.com/DeepMindFuck/Ji8-Input/releases") {
++      NSWorkspace.shared.open(url)
+     }
+   }
+ 
+@@ -236,6 +244,15 @@ final class SquirrelApplicationDelegate: NSObject, NSApplicationDelegate, SPUSta
+     notifCenter.addObserver(forName: .init("SquirrelSyncNotification"), object: nil, queue: nil, using: rimeNeedsSync)
+     notifCenter.addObserver(forName: .init("SquirrelToggleASCIIModeNotification"), object: nil, queue: nil, using: rimeToggleASCIIMode)
+     notifCenter.addObserver(forName: .init("SquirrelGetASCIIModeNotification"), object: nil, queue: nil, using: rimeGetASCIIMode)
++    notifCenter.addObserver(self, selector: #selector(handleJi8ReloadLightweight(_:)),
++                            name: .init("Ji8ReloadLightweightNotification"),
++                            object: nil, suspensionBehavior: .deliverImmediately)
++    notifCenter.addObserver(self, selector: #selector(handleJi8ReloadStyle(_:)),
++                            name: .init("Ji8ReloadStyleNotification"),
++                            object: nil, suspensionBehavior: .deliverImmediately)
++    notifCenter.addObserver(self, selector: #selector(handleJi8VoiceStateChanged(_:)),
++                            name: .init("Ji8VoiceStateChangedNotification"),
++                            object: nil, suspensionBehavior: .deliverImmediately)
+     // Suspension behavior matters: the default coalescing holds notifications
+     // back while the process is inactive, which is exactly the state Squirrel
+     // enters when the user switches away — the icon would fail to hide until
+@@ -278,8 +295,20 @@ private func notificationHandler(contextObject: UnsafeMutableRawPointer?, sessio
+       SquirrelApplicationDelegate.showMessage(msgText: NSLocalizedString("deploy_start", comment: ""))
+     case "success":
+       SquirrelApplicationDelegate.showMessage(msgText: NSLocalizedString("deploy_success", comment: ""))
++      DistributedNotificationCenter.default().postNotificationName(
++        .init("Ji8DeployFinishedNotification"),
++        object: "success",
++        userInfo: ["status": "success"],
++        deliverImmediately: true
++      )
+     case "failure":
+       SquirrelApplicationDelegate.showMessage(msgText: NSLocalizedString("deploy_failure", comment: ""))
++      DistributedNotificationCenter.default().postNotificationName(
++        .init("Ji8DeployFinishedNotification"),
++        object: "failure",
++        userInfo: ["status": "failure"],
++        deliverImmediately: true
++      )
+     default:
+       break
+     }
+@@ -408,9 +437,37 @@ private extension SquirrelApplicationDelegate {
+ 
+   func workspaceWillPowerOff(_: Notification) {
+     print("Finalizing before logging out.")
++    Ji8StatsCollector.shared.flushSync()
+     self.shutdownRime()
+   }
+ 
++  @objc func handleJi8ReloadLightweight(_: Notification) {
++    Ji8SoundEngine.shared.reloadConfig()
++    Ji8StatsCollector.shared.reloadConfig()
++  }
++
++  @objc func handleJi8ReloadStyle(_: Notification) {
++    DispatchQueue.main.async { [weak self] in
++      self?.reloadStyleLightweight()
++    }
++  }
++
++  @objc func handleJi8VoiceStateChanged(_ notification: Notification) {
++    let phase = (notification.userInfo?["phase"] as? String) ?? (notification.object as? String) ?? ""
++    switch phase {
++    case "start":
++      Ji8SoundEngine.shared.setVoiceMuted(true)
++    case "end":
++      Ji8SoundEngine.shared.setVoiceMuted(false)
++    case "commit":
++      DispatchQueue.main.async {
++        NotificationCenter.default.post(name: .init("SquirrelVoiceCommitCleanupNotification"), object: nil)
++      }
++    default:
++      break
++    }
++  }
++
+   func rimeNeedsReload(_: Notification) {
+     print("Reloading rime on demand.")
+     self.deploy()
+diff --git a/sources/SquirrelInputController.swift b/sources/SquirrelInputController.swift
+index ed2aef2..56b8645 100644
+--- a/sources/SquirrelInputController.swift
++++ b/sources/SquirrelInputController.swift
+@@ -5,11 +5,30 @@
+ //  Created by Leo Liu on 5/7/24.
+ //
+ 
++import Carbon
+ import InputMethodKit
+ 
+ final class SquirrelInputController: IMKInputController {
+   private static let keyRollOver = 50
+   private static var unknownAppCnt: UInt = 0
++  private static let silentKeycodes: Set<UInt16> = [
++    UInt16(kVK_Escape),
++    UInt16(kVK_F1), UInt16(kVK_F2), UInt16(kVK_F3), UInt16(kVK_F4),
++    UInt16(kVK_F5), UInt16(kVK_F6), UInt16(kVK_F7), UInt16(kVK_F8),
++    UInt16(kVK_F9), UInt16(kVK_F10), UInt16(kVK_F11), UInt16(kVK_F12),
++    UInt16(kVK_F13), UInt16(kVK_F14), UInt16(kVK_F15), UInt16(kVK_F16),
++    UInt16(kVK_F17), UInt16(kVK_F18), UInt16(kVK_F19), UInt16(kVK_F20),
++    UInt16(kVK_UpArrow), UInt16(kVK_DownArrow), UInt16(kVK_LeftArrow), UInt16(kVK_RightArrow),
++    UInt16(kVK_PageUp), UInt16(kVK_PageDown), UInt16(kVK_Home), UInt16(kVK_End),
++    UInt16(kVK_Help)
++  ]
++  private static let nonTypingKeycodes: Set<UInt16> = silentKeycodes.union([
++    UInt16(kVK_Return), UInt16(kVK_ANSI_KeypadEnter),
++    UInt16(kVK_Tab), UInt16(kVK_Space),
++    UInt16(kVK_Delete), UInt16(kVK_ForwardDelete),
++    UInt16(kVK_ANSI_KeypadClear)
++  ])
++  private var localObservers: [NSObjectProtocol] = []
+ 
+   private weak var client: IMKTextInput?
+   private let rimeAPI: RimeApi_stdbool = rime_get_api_stdbool().pointee
+@@ -70,6 +89,8 @@ final class SquirrelInputController: IMKInputController {
+       }
+       let rimeKeycode: UInt32 = SquirrelKeycode.osxKeycodeToRime(keycode: keyCode, keychar: nil, shift: false, caps: false)
+ 
++      let wasAsciiBeforeFlags = rimeAPI.get_option(session, "ascii_mode")
++
+       if changes.contains(.capsLock) {
+         // Rime expects XK_Caps_Lock before the lock mask changes; NSFlagsChanged has already applied it.
+         rimeModifiers ^= kLockMask.rawValue
+@@ -89,6 +110,11 @@ final class SquirrelInputController: IMKInputController {
+         _ = processKey(keycode, modifiers: modifier)
+       }
+ 
++      let isAsciiAfterFlags = rimeAPI.get_option(session, "ascii_mode")
++      if isAsciiAfterFlags != wasAsciiBeforeFlags {
++        Ji8SoundEngine.shared.playSwitch(toEnglish: isAsciiAfterFlags)
++      }
++
+       lastModifiers = modifiers
+       rimeUpdate()
+ 
+@@ -99,6 +125,23 @@ final class SquirrelInputController: IMKInputController {
+       }
+ 
+       let keyCode = event.keyCode
++      // Trigger low-latency keystroke sound for typing keys (both Chinese & English modes).
++      if !modifiers.contains(.control) && !Self.silentKeycodes.contains(keyCode) {
++        let soundType: Ji8SoundEngine.SoundKeyType
++        switch Int(keyCode) {
++        case kVK_Space:
++          soundType = .space
++        case kVK_Return, kVK_ANSI_KeypadEnter:
++          soundType = .return
++        case kVK_Delete, kVK_ForwardDelete:
++          soundType = .delete
++        default:
++          soundType = .key
++        }
++        Ji8SoundEngine.shared.playKey(soundType, isRepeat: event.isARepeat)
++      }
++
++      let wasAsciiBeforeKey = rimeAPI.get_option(session, "ascii_mode")
+       var keyChars = event.charactersIgnoringModifiers
+       let capitalModifiers = modifiers.isSubset(of: [.shift, .capsLock])
+       if let code = keyChars?.first,
+@@ -112,10 +155,24 @@ final class SquirrelInputController: IMKInputController {
+         if rimeKeycode != 0 {
+           let rimeModifiers = SquirrelKeycode.osxModifiersToRime(modifiers: modifiers)
+           handled = processKey(rimeKeycode, modifiers: rimeModifiers)
++          let isAsciiAfterKey = rimeAPI.get_option(session, "ascii_mode")
++          if isAsciiAfterKey != wasAsciiBeforeKey {
++            Ji8SoundEngine.shared.playSwitch(toEnglish: isAsciiAfterKey)
++          }
+           rimeUpdate()
+         }
+       }
+ 
++      // Direct English passthrough typing stats (6-guard safety filter).
++      if !handled,
++         modifiers.intersection([.command, .control, .option]).isEmpty,
++         !IsSecureEventInputEnabled(),
++         !Self.nonTypingKeycodes.contains(keyCode),
++         (rimeAPI.get_option(session, "ascii_mode") || preedit.isEmpty),
++         let rawChars = event.characters, !rawChars.isEmpty {
++        Ji8StatsCollector.shared.recordEnglishDirect(text: rawChars)
++      }
++
+     default:
+       break
+     }
+@@ -201,26 +258,51 @@ final class SquirrelInputController: IMKInputController {
+     super.init(server: server, delegate: delegate, client: client)
+     createSession()
+ 
+-    NotificationCenter.default.addObserver(
+-      forName: .init("SquirrelSetASCIIModeNotification"),
+-      object: nil,
+-      queue: nil
+-    ) { [weak self] notification in
+-      self?.handleASCIIModeToggle(notification)
+-    }
++    localObservers.append(
++      NotificationCenter.default.addObserver(
++        forName: .init("SquirrelSetASCIIModeNotification"),
++        object: nil,
++        queue: nil
++      ) { [weak self] notification in
++        self?.handleASCIIModeToggle(notification)
++      }
++    )
+ 
+-    NotificationCenter.default.addObserver(
+-      forName: .init("SquirrelReportASCIIModeNotification"),
+-      object: nil,
+-      queue: nil
+-    ) { [weak self] notification in
+-      self?.reportASCIIMode(notification)
+-    }
++    localObservers.append(
++      NotificationCenter.default.addObserver(
++        forName: .init("SquirrelReportASCIIModeNotification"),
++        object: nil,
++        queue: nil
++      ) { [weak self] notification in
++        self?.reportASCIIMode(notification)
++      }
++    )
++
++    localObservers.append(
++      NotificationCenter.default.addObserver(
++        forName: .init("SquirrelStyleReloadedNotification"),
++        object: nil,
++        queue: .main
++      ) { [weak self] _ in
++        guard let self = self, self.session != 0, self.rimeAPI.find_session(self.session) else { return }
++        self.updateAppOptions()
++      }
++    )
++
++    localObservers.append(
++      NotificationCenter.default.addObserver(
++        forName: .init("SquirrelVoiceCommitCleanupNotification"),
++        object: nil,
++        queue: .main
++      ) { [weak self] _ in
++        self?.clearPendingCompositionIfActive()
++      }
++    )
+   }
+ 
+   override func deactivateServer(_ sender: Any!) {
+     hidePalettes()
+-    commitComposition(sender)
++    clearPendingComposition(sender)
+     client = nil
+   }
+ 
+@@ -231,36 +313,44 @@ final class SquirrelInputController: IMKInputController {
+ 
+   override func commitComposition(_ sender: Any!) {
+     self.client ?= sender as? IMKTextInput
+-    if session != 0 {
+-      if let input = rimeAPI.get_input(session) {
+-        commit(string: String(cString: input))
+-        rimeAPI.clear_composition(session)
++    if session != 0 && rimeAPI.find_session(session) {
++      var ctx = RimeContext_stdbool.rimeStructInit()
++      var textToCommit: String? = nil
++      if rimeAPI.get_context(session, &ctx) {
++        if let preview = ctx.commit_text_preview {
++          let previewStr = String(cString: preview)
++          if !previewStr.isEmpty {
++            textToCommit = previewStr
++          }
++        }
++        _ = rimeAPI.free_context(&ctx)
++      }
++      if textToCommit == nil, let input = rimeAPI.get_input(session) {
++        let raw = String(cString: input)
++        if !raw.isEmpty {
++          textToCommit = raw
++        }
++      }
++      if let textToCommit = textToCommit {
++        commit(string: textToCommit)
+       }
++      rimeAPI.clear_composition(session)
+     }
+   }
+ 
++  func currentCursorRect() -> NSRect? {
++    guard let client = client else { return nil }
++    var rect = NSRect.zero
++    client.attributes(forCharacterIndex: 0, lineHeightRectangle: &rect)
++    return rect == .zero ? nil : rect
++  }
++
+   override func menu() -> NSMenu! {
+-    let deploy = NSMenuItem(title: NSLocalizedString("Deploy", comment: "Menu item"), action: #selector(deploy), keyEquivalent: "`")
+-    deploy.target = self
+-    deploy.keyEquivalentModifierMask = [.control, .option]
+-    let sync = NSMenuItem(title: NSLocalizedString("Sync user data", comment: "Menu item"), action: #selector(syncUserData), keyEquivalent: "")
+-    sync.target = self
+-    let logDir = NSMenuItem(title: NSLocalizedString("Logs...", comment: "Menu item"), action: #selector(openLogFolder), keyEquivalent: "")
+-    logDir.target = self
+-    let setting = NSMenuItem(title: NSLocalizedString("Settings...", comment: "Menu item"), action: #selector(openRimeFolder), keyEquivalent: "")
++    let setting = NSMenuItem(title: NSLocalizedString("Settings...", comment: "Menu item"), action: #selector(openJi8ControlCenter), keyEquivalent: "")
+     setting.target = self
+-    let wiki = NSMenuItem(title: NSLocalizedString("Rime Wiki...", comment: "Menu item"), action: #selector(openWiki), keyEquivalent: "")
+-    wiki.target = self
+-    let update = NSMenuItem(title: NSLocalizedString("Check for updates...", comment: "Menu item"), action: #selector(checkForUpdates), keyEquivalent: "")
+-    update.target = self
+ 
+     let menu = NSMenu()
+-    menu.addItem(deploy)
+-    menu.addItem(sync)
+-    menu.addItem(logDir)
+     menu.addItem(setting)
+-    menu.addItem(wiki)
+-    menu.addItem(update)
+ 
+     return menu
+   }
+@@ -277,6 +367,10 @@ final class SquirrelInputController: IMKInputController {
+     NSApp.squirrelAppDelegate.openLogFolder()
+   }
+ 
++  @objc func openJi8ControlCenter() {
++    NSApp.squirrelAppDelegate.openJi8ControlCenter()
++  }
++
+   @objc func openRimeFolder() {
+     NSApp.squirrelAppDelegate.openRimeFolder()
+   }
+@@ -306,12 +400,41 @@ final class SquirrelInputController: IMKInputController {
+   }
+ 
+   deinit {
++    for obs in localObservers {
++      NotificationCenter.default.removeObserver(obs)
++    }
++    localObservers.removeAll()
+     destroySession()
+   }
+ }
+ 
+ private extension SquirrelInputController {
+ 
++  func clearPendingComposition(_ sender: Any?) {
++    self.client ?= sender as? IMKTextInput
++    var hadComposition = !preedit.isEmpty
++    if session != 0 && rimeAPI.find_session(session) {
++      if let input = rimeAPI.get_input(session), String(cString: input).isEmpty == false {
++        hadComposition = true
++      }
++      if hadComposition {
++        rimeAPI.clear_composition(session)
++      }
++    }
++    if hadComposition {
++      client?.setMarkedText("", selectionRange: NSRange(location: 0, length: 0), replacementRange: .empty)
++      preedit = ""
++      selRange = .empty
++      caretPos = 0
++    }
++  }
++
++  func clearPendingCompositionIfActive() {
++    guard client != nil else { return }
++    clearPendingComposition(nil)
++    hidePalettes()
++  }
++
+   func onChordTimer(_: Timer) {
+     var processedKeys = false
+     if chordKeyCount > 0 && session != 0 {
+@@ -438,7 +561,9 @@ private extension SquirrelInputController {
+     var commitText = RimeCommit.rimeStructInit()
+     if rimeAPI.get_commit(session, &commitText) {
+       if let text = commitText.text {
+-        commit(string: String(cString: text))
++        let committed = String(cString: text)
++        commit(string: committed)
++        Ji8StatsCollector.shared.recordChineseCommit(text: committed)
+       }
+       _ = rimeAPI.free_commit(&commitText)
+     }
+diff --git a/sources/SquirrelPanel.swift b/sources/SquirrelPanel.swift
+index bb6cb6d..fd11bcf 100644
+--- a/sources/SquirrelPanel.swift
++++ b/sources/SquirrelPanel.swift
+@@ -32,18 +32,32 @@ final class SquirrelPanel: NSPanel {
+   private var page: Int = 0
+   private var lastPage: Bool = true
+   private var pagingUp: Bool?
++  private var lastAppliedGlassStyle: String?
++  private var lastAppliedGlassVariant: Int?
+ 
+   init(position: NSRect) {
+     self.position = position
+     self.view = SquirrelView(frame: position)
+     self.back = Self.makeBackgroundView()
+-    super.init(contentRect: position, styleMask: .nonactivatingPanel, backing: .buffered, defer: true)
++    super.init(contentRect: position, styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: true)
+     self.level = .init(Int(CGShieldingWindowLevel()))
+-    self.hasShadow = true
++    self.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
++    if #available(macOS 26.0, *), back is NSGlassEffectView {
++      // NSGlassEffectView renders its own native optical Liquid Glass drop shadow & Fresnel rim;
++      // disabling NSPanel window shadow removes the dirty grey outer stroke ring on white backgrounds.
++      self.hasShadow = false
++    } else {
++      self.hasShadow = true
++    }
+     self.isOpaque = false
+     self.backgroundColor = .clear
+     back.wantsLayer = true
+-    back.layer?.mask = view.shape
++    if #available(macOS 26.0, *), back is NSGlassEffectView {
++      // Preserve Apple's native curved Liquid Glass Fresnel rim highlight by NOT masking with CAShapeLayer.
++      back.layer?.mask = nil
++    } else {
++      back.layer?.mask = view.shape
++    }
+     let contentView = NSView()
+     contentView.addSubview(back)
+     contentView.addSubview(view)
+@@ -327,11 +341,13 @@ private extension SquirrelPanel {
+   }
+ 
+   func currentScreen() {
++    let hasValidPosition = (position != .zero)
++    let lookupPoint = hasValidPosition ? position.origin : NSEvent.mouseLocation
+     if let screen = NSScreen.main {
+-      screenRect = screen.frame
++      screenRect = screen.visibleFrame
+     }
+-    for screen in NSScreen.screens where screen.frame.contains(position.origin) {
+-      screenRect = screen.frame
++    for screen in NSScreen.screens where screen.frame.contains(lookupPoint) {
++      screenRect = screen.visibleFrame
+       break
+     }
+   }
+@@ -453,7 +469,13 @@ private extension SquirrelPanel {
+ 
+       panelRect.size = naturalPanelSize
+ 
+-      if vertical {
++      if position == .zero {
++        let mouse = NSEvent.mouseLocation
++        panelRect.origin = NSPoint(
++          x: mouse.x - panelRect.width * 0.5,
++          y: mouse.y - SquirrelTheme.offsetHeight - panelRect.height
++        )
++      } else if vertical {
+         // Anchor vertical panels on one side of the cursor to avoid jumping while typing.
+         if position.midY / screenRect.height >= 0.5 {
+           panelRect.origin.y = position.minY - SquirrelTheme.offsetHeight - panelRect.height + theme.pagingOffset
+@@ -505,10 +527,39 @@ private extension SquirrelPanel {
+     view.textView.frame = textFrame
+ 
+     if theme.translucency {
+-      var backFrame = subviewFrame
+-      backFrame.size.width += theme.pagingOffset
++      // subviewFrame already includes pagingOffset; do not add it again.
++      let backFrame = subviewFrame
+       back.frame = backFrame
+-      back.appearance = NSApp.effectiveAppearance
++      back.appearance = self.appearance
++      if #available(macOS 26.0, *), let glassView = back as? NSGlassEffectView {
++        let styleKey = theme.liquidGlassStyle.lowercased()
++        let maxR = min(backFrame.width, backFrame.height) * 0.5
++        glassView.cornerRadius = min(max(theme.cornerRadius, 8), maxR)
++        glassView.tintColor = nil
++
++        let targetVariant: Int
++        if styleKey == "regular" {
++          targetVariant = 0
++        } else if styleKey == "clear" {
++          targetVariant = 12
++        } else {
++          targetVariant = 11
++        }
++
++        if lastAppliedGlassStyle != styleKey {
++          glassView.style = (styleKey == "regular") ? .regular : .clear
++          lastAppliedGlassStyle = styleKey
++        }
++        if lastAppliedGlassVariant != targetVariant {
++          if glassView.responds(to: Selector(("set_variant:"))) {
++            glassView.setValue(targetVariant, forKey: "_variant")
++          }
++          lastAppliedGlassVariant = targetVariant
++        }
++        if #available(macOS 27.0, *) {
++          glassView.effectIsInteractive = true
++        }
++      }
+       back.isHidden = false
+     } else {
+       back.isHidden = true
+@@ -521,6 +572,9 @@ private extension SquirrelPanel {
+   }
+ 
+   func show(status message: String) {
++    if let freshPos = inputController?.currentCursorRect() {
++      self.position = freshPos
++    }
+     let theme = view.currentTheme
+     let text = NSMutableAttributedString(string: message, attributes: theme.attrs)
+     text.addAttribute(.paragraphStyle, value: theme.paragraphStyle, range: NSRange(location: 0, length: text.length))
+@@ -558,7 +612,15 @@ private extension SquirrelPanel {
+   static func makeBackgroundView() -> NSView {
+     if #available(macOS 26.0, *) {
+       let glassView = NSGlassEffectView()
+-      glassView.style = .regular
++      glassView.style = .clear
++      glassView.cornerRadius = 10
++      glassView.tintColor = nil
++      if glassView.responds(to: Selector(("set_variant:"))) {
++        glassView.setValue(11, forKey: "_variant")
++      }
++      if #available(macOS 27.0, *) {
++        glassView.effectIsInteractive = true
++      }
+       return glassView
+     } else {
+       let visualEffectView = NSVisualEffectView()
+diff --git a/sources/SquirrelTheme.swift b/sources/SquirrelTheme.swift
+index 93ce586..37a95e2 100644
+--- a/sources/SquirrelTheme.swift
++++ b/sources/SquirrelTheme.swift
+@@ -63,6 +63,7 @@ final class SquirrelTheme {
+   private(set) var alpha: CGFloat = 1
+ 
+   private(set) var translucency = false
++  private(set) var liquidGlassStyle: String = "crystal"
+   private(set) var mutualExclusive = false
+   private(set) var linear = false
+   private(set) var vertical = false
+@@ -211,6 +212,7 @@ final class SquirrelTheme {
+     inlinePreedit ?= config.getBool("style/inline_preedit")
+     inlineCandidate ?= config.getBool("style/inline_candidate")
+     translucency ?= config.getBool("style/translucency")
++    liquidGlassStyle ?= config.getString("style/liquid_glass_style")
+     mutualExclusive ?= config.getBool("style/mutual_exclusive")
+     memorizeSize ?= config.getBool("style/memorize_size")
+     showPaging ?= config.getBool("style/show_paging")
+@@ -268,6 +270,7 @@ final class SquirrelTheme {
+         inlinePreedit ?= config.getBool("\(prefix)/inline_preedit")
+         inlineCandidate ?= config.getBool("\(prefix)/inline_candidate")
+         translucency ?= config.getBool("\(prefix)/translucency")
++        liquidGlassStyle ?= config.getString("\(prefix)/liquid_glass_style")
+         mutualExclusive ?= config.getBool("\(prefix)/mutual_exclusive")
+         showPaging ?= config.getBool("\(prefix)/show_paging")
+         candidateFormat ?= config.getString("\(prefix)/candidate_format")
+@@ -327,6 +330,17 @@ private extension SquirrelTheme {
+     let fontStrings = fontString.split(separator: ",")
+     var fonts = [NSFont]()
+     for string in fontStrings {
++      let fontName = string.trimmingCharacters(in: .whitespaces)
++      if fontName.isEmpty || seenFontFamilies.contains(fontName) { continue }
++      // 1. Prefer exact PostScript name match first (handles multi-hyphen names like MapleMono-CN-Regular / Sarasa-UI-SC-Regular)
++      let psDescriptor = NSFontDescriptor(fontAttributes: [.name: fontName])
++      if let font = NSFont(descriptor: psDescriptor, size: Self.defaultFontSize),
++         font.fontName.caseInsensitiveCompare(fontName) == .orderedSame {
++        fonts.append(font)
++        seenFontFamilies.insert(fontName)
++        continue
++      }
++      // 2. Fallback: split Family-Face notation
+       if let matchedFontName = try? /^\s*(.+)-([^-]+)\s*$/.firstMatch(in: string) {
+         let family = String(matchedFontName.output.1)
+         let style = String(matchedFontName.output.2)
+@@ -338,13 +352,10 @@ private extension SquirrelTheme {
+           continue
+         }
+       }
+-      let fontName = string.trimmingCharacters(in: .whitespaces)
+-      if seenFontFamilies.contains(fontName) { continue }
+-      let fontDescriptor = NSFontDescriptor(fontAttributes: [.name: fontName])
+-      if let font = NSFont(descriptor: fontDescriptor, size: Self.defaultFontSize) {
++      // 3. Final fallback: descriptor by name
++      if let font = NSFont(descriptor: psDescriptor, size: Self.defaultFontSize) {
+         fonts.append(font)
+         seenFontFamilies.insert(fontName)
+-        continue
+       }
+     }
+     return fonts
+diff --git a/sources/SquirrelView.swift b/sources/SquirrelView.swift
+index acc27ff..9beadde 100644
+--- a/sources/SquirrelView.swift
++++ b/sources/SquirrelView.swift
+@@ -276,6 +276,12 @@ final class SquirrelView: NSView {
+         layer.strokeColor = NSColor.black.withAlphaComponent(0.15).cgColor
+         layer.lineWidth = 0.5
+         layer.addSublayer(shadowLayer)
++      } else if theme.translucency {
++        let rimColor = isDark
++          ? NSColor.white.withAlphaComponent(0.18)
++          : NSColor.black.withAlphaComponent(0.12)
++        layer.strokeColor = rimColor.cgColor
++        layer.lineWidth = 0.5
+       }
+       panelLayer.addSublayer(layer)
+     }
