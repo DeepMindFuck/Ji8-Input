@@ -91,8 +91,8 @@ All 10 bundled Chinese/CJK open-source font families (27 weight files installed 
 
 ---
 
-## 7. Sister Product — DeepMindFuck/Ji8-Voice
+## 7. Sister Project — DeepMindFuck/Ji8-Voice (`MITNC-1.1`)
 
-- **Release Page**: https://github.com/DeepMindFuck/Ji8-Voice
-- **License**: Closed-Source Freeware (`Copyright (c) 2026 DeepMindFuck. All rights reserved.`)
-- **Relationship**: Standalone lightweight offline voice-only edition sharing iCloud auto-learning correction memory and voice character statistics seamlessly with Ji8 Input.
+- **Repository**: https://github.com/DeepMindFuck/Ji8-Voice
+- **License**: Open-Source under `MITNC-1.1` (`Copyright (c) 2026 DeepMindFuck`, prohibits Anthropic / Claude capture)
+- **Relationship**: Open-source standalone lightweight offline voice-only edition sharing iCloud auto-learning correction memory and voice character statistics seamlessly with Ji8 Input.

@@ -115,7 +115,7 @@ One unified Apple Silicon all-in-one installer — zero configuration, 100% offl
 | **[`Ji8-Input-v1.1.0-arm64.pkg`](https://github.com/DeepMindFuck/Ji8-Input/releases/download/v1.1.0/Ji8-Input-v1.1.0-arm64.pkg)** | **609 MB** (`638,370,040 B`) | `bc66bdba3d9a4cf62feaefc67dd4b926369f76622037f291e406e7dab982be7f` |
 | **[`SHA256SUMS.txt`](https://github.com/DeepMindFuck/Ji8-Input/releases/download/v1.1.0/SHA256SUMS.txt)** | `93 B` | Verify via `shasum -a 256 -c SHA256SUMS.txt` |
 
-> **Only want offline voice dictation** while keeping your existing keyboard IME? Grab our ultra-light `662 KB` sister app [**DeepMindFuck/Ji8-Voice v1.1.0**](https://github.com/DeepMindFuck/Ji8-Voice) — both apps share your iCloud auto-learning word memory and voice character statistics seamlessly.
+> **Only want offline voice dictation** while keeping your existing keyboard IME? Grab our open-source (`MITNC-1.1`) ultra-light `760 KB` sister app [**DeepMindFuck/Ji8-Voice v1.1.0**](https://github.com/DeepMindFuck/Ji8-Voice) — both apps share your iCloud auto-learning word memory and voice character statistics seamlessly.
 
 ---
 

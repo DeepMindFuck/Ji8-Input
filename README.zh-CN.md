@@ -115,7 +115,7 @@
 | **[`Ji8-Input-v1.1.0-arm64.pkg`](https://github.com/DeepMindFuck/Ji8-Input/releases/download/v1.1.0/Ji8-Input-v1.1.0-arm64.pkg)** | **609 MB**（`638,370,040 B`） | `bc66bdba3d9a4cf62feaefc67dd4b926369f76622037f291e406e7dab982be7f` |
 | **[`SHA256SUMS.txt`](https://github.com/DeepMindFuck/Ji8-Input/releases/download/v1.1.0/SHA256SUMS.txt)** | `93 B` | 可用 `shasum -a 256 -c SHA256SUMS.txt` 校验 |
 
-> **只想保留原有键盘输入法、单独补充纯离线语音？** 欢迎下载 `662 KB` 极致轻量姊妹产品 [**DeepMindFuck/Ji8-Voice v1.1.0（Ji8语音）**](https://github.com/DeepMindFuck/Ji8-Voice) —— 两版通过 iCloud 无缝共享自动纠错词库与语音字数统计。
+> **只想保留原有键盘输入法、单独补充纯离线语音？** 欢迎选用开源极简独立版（`MITNC-1.1`、`760 KB`）[**DeepMindFuck/Ji8-Voice v1.1.0（Ji8语音）**](https://github.com/DeepMindFuck/Ji8-Voice) —— 两版通过 iCloud 无缝共享自动纠错词库与语音字数统计。
 
 ---
 
